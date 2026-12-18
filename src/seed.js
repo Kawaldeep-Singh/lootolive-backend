@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import { SHOPS_PER_SLOT } from './config/slots.js';
 import { Booking, City, Product, Shop, User } from './models/index.js';
@@ -61,6 +63,9 @@ const DEMO = [
 
 const mobileOf = (cityIndex, n) => `60000${String(cityIndex).padStart(2, '0')}0${String(n).padStart(2, '0')}`;
 
+/** Demo product ki pakki ID. Vercel par do server ek saath seed karte hain; ID ek hi ho to product dugna nahi ban sakta. */
+const demoId = (mobile, name) => new mongoose.Types.ObjectId(createHash('md5').update(`${mobile}:${name}`).digest('hex').slice(0, 24));
+
 /** Do server ek saath seed karein to doosre ko "pehle se hai" milta hai. Woh galti nahi hai. */
 function ignoreDuplicates(e) {
   const errors = [].concat(e.writeErrors ?? []);
@@ -101,9 +106,10 @@ export async function seed() {
   const have = new Set((await Product.find({ shop: { $in: shops.map((s) => s._id) } }, 'shop name')).map((p) => `${p.shop}:${p.name}`));
   const newProducts = want.flatMap((w) => {
     const shop = shopOf(w);
-    return w.d.products.filter((p) => !have.has(`${shop._id}:${p.name}`)).map((p) => ({ ...p, stock: 50, shop: shop._id, city: w.city._id }));
+    return w.d.products.filter((p) => !have.has(`${shop._id}:${p.name}`))
+      .map((p) => ({ ...p, _id: demoId(w.mobile, p.name), stock: 50, shop: shop._id, city: w.city._id }));
   });
-  if (newProducts.length) await Product.insertMany(newProducts);
+  if (newProducts.length) await Product.insertMany(newProducts, { ordered: false }).catch(ignoreDuplicates);
 
   // Demo dukaanein aakhri jagah leti hain, taaki asli dukaan ko pehli jagah mile.
   const today = istDate();

@@ -64,6 +64,10 @@ test('demo seed: dobara chalane par kuch dugna nahi hota, slot bhare hain', asyn
   const before = await count();
   await seed();
   assert.deepEqual(await count(), before);
+  // Vercel par do server ek saath seed karte hain: tab bhi product dugne nahi banne chahiye.
+  await models.Product.deleteMany({ name: { $in: ['Basmati Rice 5kg', 'Wall Clock 12 inch'] } });
+  await Promise.all([seed(), seed(), seed()]);
+  assert.deepEqual(await count(), before);
   assert.equal(before[0], 36);
   for (const city of ['ambala', 'gurugram']) {
     const { sessions } = (await call('GET', `/sessions?city=${city}&date=${inDays(2)}`)).body;
