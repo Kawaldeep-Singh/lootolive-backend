@@ -4,8 +4,15 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 
 let mongo, server, base, db, models, time;
 before(async () => {
-  mongo = await MongoMemoryServer.create();
-  Object.assign(process.env, { NODE_ENV: 'test', MONGODB_URI: mongo.getUri('t'), JWT_SECRET: 'x'.repeat(40), ADMIN_MOBILES: '9999999999', SEED_DEMO: 'true', IMAGE_STORE: 'db' });
+  // Jis PC par mongod.exe block hai wahan TEST_MONGODB_URI mein ek ALAG khaali database dein: test use poora saaf karta hai.
+  const uri = process.env.TEST_MONGODB_URI;
+  if (uri) {
+    const { default: mongoose } = await import('mongoose');
+    await mongoose.connect(uri);
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  } else mongo = await MongoMemoryServer.create();
+  Object.assign(process.env, { NODE_ENV: 'test', MONGODB_URI: uri ?? mongo.getUri('t'), JWT_SECRET: 'x'.repeat(40), ADMIN_MOBILES: '9999999999', SEED_DEMO: 'true', IMAGE_STORE: 'db' });
   db = await import('../src/config/db.js');
   models = await import('../src/models/index.js');
   time = await import('../src/utils/time.js');
@@ -18,6 +25,7 @@ before(async () => {
 });
 after(async () => {
   server?.close();
+  if (process.env.TEST_MONGODB_URI) await (await import('mongoose')).default.connection.dropDatabase();
   await db?.closeDb();
   await mongo?.stop();
 });
@@ -48,6 +56,22 @@ test('slot time India ke hisaab se hai', () => {
   const at = (iso) => time.nextSessions(new Date(iso)).map((s) => `${s.date} ${s.status}`);
   assert.deepEqual(at('2026-12-17T07:45:00Z'), ['2026-12-18 upcoming', '2026-12-17 live', '2026-12-17 upcoming']);
   assert.equal(at('2026-12-17T18:40:00Z')[0], '2026-12-18 upcoming');
+});
+
+test('demo seed: dobara chalane par kuch dugna nahi hota, slot bhare hain', async () => {
+  const { seed } = await import('../src/seed.js');
+  const count = () => Promise.all([models.Shop, models.Product, models.Booking].map((m) => m.countDocuments()));
+  const before = await count();
+  await seed();
+  assert.deepEqual(await count(), before);
+  assert.equal(before[0], 36);
+  for (const city of ['ambala', 'gurugram']) {
+    const { sessions } = (await call('GET', `/sessions?city=${city}&date=${inDays(2)}`)).body;
+    assert.deepEqual(sessions.map((s) => s.shops.length), [3, 3, 3]);
+    assert.deepEqual(sessions[0].shops.map((s) => s.position), [4, 5, 6]);
+  }
+  assert.equal((await call('GET', '/products?city=karnal&category=Beauty')).body.products.length, 4);
+  assert.equal((await call('GET', '/products?city=panipat')).body.products.length, 0);
 });
 
 test('OTP: galat number, galat OTP, dobara use aur limits', async () => {
@@ -148,6 +172,7 @@ test('search mein regex aur object injection nahi chalta', async () => {
   assert.equal((await call('GET', '/products?city=ambala&q=dal')).body.products.length, 1);
   assert.equal((await call('GET', '/products?city[$ne]=x')).status, 422);
   const kitchen = await call('GET', '/products?city=ambala&category=Kitchen');
-  assert.deepEqual(kitchen.body.products.map((p) => p.name), ['Triply Kadhai 24cm']);
+  assert.deepEqual(kitchen.body.products.map((p) => p.shop).filter((s, i, a) => a.indexOf(s) === i).sort(), ['Demo Crockery Corner', 'Demo Kitchen House']);
+  assert.ok(kitchen.body.products.some((p) => p.name === 'Triply Kadhai 24cm'));
   assert.equal((await call('GET', '/products?city=ambala&category=Nahi')).status, 422);
 });

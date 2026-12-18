@@ -13,7 +13,7 @@ export async function findCity(slug) {
 
 export const productView = (p) => ({
   id: p._id, name: p.name, detail: p.detail ?? '', price: p.price, stock: p.stock, badge: p.badge ?? '',
-  image: p.image ?? '', ...(p.shop?.name && { shop: p.shop.name }),
+  image: p.image ?? '', sold: p.sold ?? 0, ...(p.shop?.name && { shop: p.shop.name }),
 });
 
 export async function cities(_req, res) {
